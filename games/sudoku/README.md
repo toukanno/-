@@ -18,3 +18,7 @@ A complete browser-based Sudoku game with a clean modern UI, fully in Japanese.
 ## How to Play
 
 Open `index.html` in any modern browser.
+
+## iOS
+
+[すみれナンプレ（SwiftUI・iPhone向け）](ios/)
