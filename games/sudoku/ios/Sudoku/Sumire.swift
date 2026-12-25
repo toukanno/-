@@ -10,6 +10,7 @@ struct Play: View {
   @State private var memo = false
   @State private var paused = false
   @State private var newGame = false
+  @State private var stats = false
   @State private var help = false
   @State private var message = ""
   @State private var alert = false
@@ -27,15 +28,26 @@ struct Play: View {
             Text("すみれナンプレ").font(.title2.bold())
             Spacer()
             Button {
+              stats = true
+            } label: {
+              Image(systemName: "chart.bar.fill").font(.title3).frame(width: 40, height: 44)
+            }.accessibilityLabel("プレイ記録")
+            Button {
               help = true
             } label: {
               Image(systemName: "questionmark.circle").font(.title2).frame(width: 44, height: 44)
             }.accessibilityLabel("遊び方")
           }
           HStack {
-            Text(Game.levels[game.level]).bold().foregroundStyle(violet)
+            Button {
+              newGame = true
+            } label: {
+              Label(Game.levels[game.level], systemImage: "chevron.down").bold().foregroundStyle(
+                violet
+              )
               .padding(.horizontal, 14).padding(.vertical, 6).background(
                 violet.opacity(0.12), in: Capsule())
+            }.accessibilityLabel("難易度を選ぶ、" + Game.levels[game.level])
             Spacer()
             Text(game.won ? "クリア！" : "残り \(game.empty) マス")
             Spacer()
@@ -55,10 +67,13 @@ struct Play: View {
           }
           HStack(spacing: 0) {
             tool("戻す", "arrow.uturn.backward") {
-              if let old = game.history.popLast() { game.position = old }
+              game.undo()
             }.disabled(game.history.isEmpty)
+            tool("進む", "arrow.uturn.forward") { game.redo() }.disabled(
+              game.future?.isEmpty != false)
             tool("消す", "delete.left") { game.enter(0) }
             tool("メモ", "pencil", memo) { memo.toggle() }
+            tool("自動", "wand.and.stars") { game.fillNotes() }.accessibilityLabel("全マスの候補を自動入力")
             tool("ヒント", "lightbulb") { game.hint() }
             tool("確認", "checkmark.circle") { check() }
           }.disabled(locked)
@@ -98,7 +113,7 @@ struct Play: View {
     .onAppear { game.save() }
     .onChange(of: paused) { if paused { game.save() } }
     .onReceive(tick) { _ in
-      if phase == .active && !locked && !help && !newGame && !alert {
+      if phase == .active && !locked && !help && !newGame && !stats && !alert {
         game.seconds += 1
         if game.seconds.isMultiple(of: 15) { game.save() }
       }
@@ -106,25 +121,77 @@ struct Play: View {
     .onChange(of: phase) { game.save() }
     .onChange(of: game.position.cells) { game.save() }
     .onChange(of: game.position.notes) { game.save() }
+    .sensoryFeedback(.success, trigger: game.won) { _, won in won }
     .onChange(of: game.won) { if game.won { check() } }
-    .confirmationDialog("現在の問題を終了して、新しい問題を始めますか？", isPresented: $newGame, titleVisibility: .visible)
-    {
-      ForEach(0..<3, id: \.self) { i in
-        Button(Game.levels[i]) {
-          game = Game(i)
-          game.save()
-          memo = false
-          paused = false
-        }
+    .sheet(isPresented: $newGame) {
+      NavigationStack {
+        List {
+          Section {
+            ForEach(Game.levelOrder, id: \.self) { id in
+              Button {
+                game.start(id)
+                game.save()
+                memo = false
+                paused = false
+                newGame = false
+              } label: {
+                HStack(spacing: 16) {
+                  HStack(alignment: .bottom, spacing: 2) {
+                    ForEach(0..<5, id: \.self) { k in
+                      Capsule().fill(
+                        k <= Game.levelOrder.firstIndex(of: id)! ? violet : violet.opacity(0.15)
+                      )
+                      .frame(width: 4, height: CGFloat(8 + k * 5))
+                    }
+                  }.accessibilityHidden(true)
+                  VStack(alignment: .leading, spacing: 4) {
+                    Text(Game.levels[id]).font(.headline).foregroundStyle(.primary)
+                    Text(Game.details[id]).font(.caption).foregroundStyle(.secondary)
+                  }
+                  Spacer()
+                  Image(systemName: "chevron.right").font(.caption.bold())
+                }.padding(.vertical, 7)
+              }.buttonStyle(.plain)
+            }
+          } footer: {
+            Text("難易度を選ぶと現在の問題を終了し、新しい問題を始めます。")
+          }
+        }.navigationTitle("難易度を選ぶ").navigationBarTitleDisplayMode(.inline)
+          .toolbar { Button("キャンセル") { newGame = false } }
       }
-      Button("キャンセル", role: .cancel) {}
+    }
+    .sheet(isPresented: $stats) {
+      NavigationStack {
+        List {
+          Section {
+            ForEach(Game.levelOrder, id: \.self) { id in
+              let record = game.records?[id] ?? Game.Record()
+              HStack {
+                Text(Game.levels[id]).bold().frame(width: 64, alignment: .leading)
+                Text("\(record.clears) 回").foregroundStyle(.secondary)
+                Spacer()
+                Label(
+                  record.best.map { String(format: "%02d:%02d", $0 / 60, $0 % 60) } ?? "—",
+                  systemImage: "trophy"
+                )
+                .foregroundStyle(violet).monospacedDigit()
+              }.padding(.vertical, 6)
+            }
+          } header: {
+            Text("難易度別のクリア回数と最速タイム")
+          } footer: {
+            Text("最速タイムはヒントを使わずにクリアした場合に記録します。旧版から引き継いだ問題は回数のみ集計します。")
+          }
+        }.navigationTitle("プレイ記録").navigationBarTitleDisplayMode(.inline)
+          .toolbar { Button("閉じる") { stats = false } }
+      }.presentationDetents([.medium, .large])
     }
     .alert(message, isPresented: $alert) { Button("OK") {} }
     .alert("遊び方", isPresented: $help) {
       Button("閉じる") {}
     } message: {
       Text(
-        "縦・横・太線で囲まれた3×3の枠に、1〜9を一度ずつ入れます。空きマスを選び、下の数字を押してください。小さな数字は残りの個数です。\n\n重複した数字は赤くなります。メモをオンにすると候補を書き込めます。ヒントは選択中のマスか、次に修正が必要なマスを埋めます。時計を押すと一時停止します。"
+        "縦・横・太線で囲まれた3×3の枠に、1〜9を一度ずつ入れます。空きマスを選び、下の数字を押してください。小さな数字は残りの個数です。\n\n重複した数字は赤くなります。メモをオンにすると候補を書き込めます。「自動」は全空きマスのメモを現在入れられる候補に置き換えます。「戻す」で元に戻せます。ヒントは選択中のマスか、次に修正が必要なマスを埋めます。時計を押すと一時停止します。"
       )
     }
   }
@@ -132,13 +199,21 @@ struct Play: View {
   func tool(_ title: String, _ icon: String, _ active: Bool = false, _ action: @escaping () -> Void)
     -> some View
   {
-    Button(action: action) {
-      VStack(spacing: 6) {
-        Image(systemName: icon).font(.title3)
-        Text(title).font(.caption.bold())
-      }.frame(maxWidth: .infinity, minHeight: 56)
-        .background(active ? violet : Color.clear, in: RoundedRectangle(cornerRadius: 10))
-        .foregroundStyle(active ? Color.white : violet)
+    ToolButton(title: title, icon: icon, active: active, action: action)
+  }
+  struct ToolButton: View {
+    @Environment(\.isEnabled) var enabled
+    let title: String, icon: String, active: Bool, action: () -> Void
+    let violet = Color.indigo
+    var body: some View {
+      Button(action: action) {
+        VStack(spacing: 6) {
+          Image(systemName: icon).font(.title3)
+          Text(title).font(.caption.bold())
+        }.frame(maxWidth: .infinity, minHeight: 56)
+          .background(active ? violet : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+          .foregroundStyle(active ? Color.white : violet)
+      }.opacity(enabled ? 1 : 0.36)
     }
   }
 
