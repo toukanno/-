@@ -95,8 +95,13 @@ struct Play: View {
       ).ignoresSafeArea()
     )
     .tint(violet)
+    .onAppear { game.save() }
+    .onChange(of: paused) { if paused { game.save() } }
     .onReceive(tick) { _ in
-      if phase == .active && !locked && !help && !newGame && !alert { game.seconds += 1 }
+      if phase == .active && !locked && !help && !newGame && !alert {
+        game.seconds += 1
+        if game.seconds.isMultiple(of: 15) { game.save() }
+      }
     }
     .onChange(of: phase) { game.save() }
     .onChange(of: game.position.cells) { game.save() }
