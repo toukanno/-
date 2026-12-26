@@ -5,3 +5,9 @@ dist/
 .env
 .env.*
 !.env.example
+__pycache__/
+*.py[cod]
+.venv/
+*.key
+*.pem
+.github_token
