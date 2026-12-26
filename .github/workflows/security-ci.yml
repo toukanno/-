@@ -1,0 +1,45 @@
+name: Security checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12'
+      - uses: shivammathur/setup-php@c91f2a269170e088f7ac26baf75b2ed61772ce8a # v2
+        with:
+          php-version: '8.4'
+          extensions: pdo_mysql, pdo_sqlite
+          coverage: none
+      - name: Build Python bytecode
+        run: python3 -W error -m compileall -q auto-developer tests
+      - name: Lint Python and PHP
+        run: |
+          report=$(python3 -m tabnanny auto-developer tests 2>&1)
+          if [ -n "$report" ]; then
+            printf '%s\n' "$report"
+            exit 1
+          fi
+          for file in contact.php contact_lib.php mail_confirm.php insert.php tests/contact_test.php; do
+            php -l "$file"
+          done
+      - name: Test proposal boundaries offline
+        run: python3 -W error -m unittest discover -s auto-developer/tests -v
+      - name: Test contact form with isolated SQLite and loopback HTTP
+        run: |
+          php tests/contact_test.php
+          python3 -W error tests/contact_http_test.py
