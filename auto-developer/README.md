@@ -1,73 +1,33 @@
 # repo-auto-developer
 
-Claude APIを使って、未実装のGitHubリポジトリを自動で開発するシステムです。
-毎日1回自動実行し、コードが空のリポジトリを最大3つ選んで実装します。
+Python 3.12 以上で、公開リポジトリの候補を調べ、1件ずつ実装案を作成します。GitHub への書き込み、シェルコマンドの実行、生成ファイルの展開は行いません。
 
-必要に応じて、環境変数で「全リポジトリ対象モード」に切り替えできます。
+## 使い方
 
-## セットアップ
-
-### 1. このリポジトリをGitHubに作成
+リポジトリのルートで次のコマンドを実行します。
 
 ```bash
-gh repo create toukanno/repo-auto-developer --public
-git init
-git remote add origin git@github.com:toukanno/repo-auto-developer.git
-git add .
-git commit -m "feat: initial setup"
-git push -u origin main
+# 匿名で GitHub の公開情報だけを参照する。LLM は使用しない。
+python3 auto-developer/develop_repos.py --owner toukanno
+
+# 候補名を指定し、送信プレビューを表示する。実行前に認証情報を環境変数で設定する。
+python3 auto-developer/develop_repos.py --owner toukanno --propose example-project --template python
 ```
 
-### 2. GitHub Secrets を設定
+- 既定は新しい順に30件を調べ、空または README.md のみの候補を最大3件表示します。非公開、アーカイブ、フォーク、確認できないツリーは対象外です。既定の所有者は `GITHUB_USERNAME` または `toukanno` です。
+- `--propose` では名前を指定して個別に確認できます。テンプレートは `web`（既定）と `python` です。Anthropic の利用料が発生します。API キーはローカルの安全な管理手段から `ANTHROPIC_API_KEY` に渡してください。
+- 送信先とリクエスト本文を標準エラーに表示します。対象・費用・送信内容を確認した場合だけ、画面の承認文を入力します。CI や対話端末のない環境では送信できません。
+- 送信する可変情報は検査した公開リポジトリ名とテンプレート種別です。説明、README、ソース、テスト出力、差分は本文に含めません。名前に秘密情報が疑われる場合も送信を中止してください。
+- GitHub の通信タイムアウトは15秒、Anthropic は90秒です。POSIX の CLI は承認待ちを含め全体で180秒までです。リダイレクトや自動再試行は行いません。
 
-リポジトリの **Settings → Secrets and variables → Actions** で以下を追加:
+## 提案の扱い
 
-| Secret名 | 内容 |
-|---|---|
-| `ANTHROPIC_API_KEY` | [Anthropic Console](https://console.anthropic.com/) で取得 |
-| `REPO_ACCESS_TOKEN` | GitHubのPersonal Access Token (`repo` スコープ) |
-| `GITHUB_USERNAME` | 対象のGitHubユーザー名（省略時: `toukanno`） |
-| `DEVELOP_ALL_REPOS` | `true` にすると上限なしで全未実装リポジトリを開発（省略時: `false`） |
+応答は厳密に検査し、未信頼の提案として標準出力に JSON を表示します。提案を自動で展開したり実行したりしないでください。パスと内容を読み、必要な変更だけを作業ブランチに反映します。担当者がテストと差分を確認し、関連 Issue 番号を明記した PR でレビューを受けます。
 
-### 3. GitHub Actions を有効化
+旧版の一括処理、定期生成、GitHub 書き込みトークン、セッション開始時のトークン読み込みは廃止しました。過去に別のリポジトリにコピーしたワークフローは個別に無効化し、不要なキーやトークンは失効させてください。
 
-リポジトリの **Actions** タブ → 「I understand my workflows, go ahead and enable them」
-
-これで毎日 **日本時間 18:00** に自動実行されます。
-
-## 手動実行
-
-Actions タブ → `Auto Develop Repositories` → `Run workflow`
-
-## 動作仕組み
-
-```
-1. GitHub API でリポジトリ一覧取得
-2. README.md しかないリポジトリを検出
-3. Claude Opus 4.6 (adaptive thinking) でコード生成
-4. GitHub API でファイルをコミット
-5. 1回あたり最大3リポジトリを処理
-```
-
-## カスタマイズ
-
-`develop_repos.py` の上部の定数を変更:
-
-```python
-MAX_REPOS_PER_RUN = 3  # 1回の実行で開発する最大リポジトリ数
-```
-
-### 全リポジトリを対象にする
-
-デフォルトでは1回の実行で最大3リポジトリまでですが、以下を設定すると全未実装リポジトリを対象にできます。
+## オフラインテスト
 
 ```bash
-export DEVELOP_ALL_REPOS=true
-python develop_repos.py
-```
-
-`auto-develop.yml` のcron式を変更してスケジュールを調整:
-```yaml
-- cron: '0 9 * * *'  # 毎日9時UTC = 日本時間18時
-- cron: '0 9 * * 1'  # 毎週月曜
+python3 -W error -m unittest discover -s auto-developer/tests -v
 ```
